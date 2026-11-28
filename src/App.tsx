@@ -7,6 +7,8 @@ import NumberInput from "./NumberInput";
 import LineEditor from "./LineEditor";
 import { MaterialCatalogueEditor } from "./EstimatingRateEditors";
 import QuoteDetailsEditor from "./QuoteDetailsEditor";
+import DrawingEstimate from "./DrawingEstimatePanel";
+import { savedProductivity } from "./drawingEstimate";
 import DrawingRecovery from "./DrawingRecovery";
 import { matchingDrawingObservations, recoverDrawingEvidence } from "./recoverDrawingEvidence";
 import PlansTakeoff, { type PdfOrientations } from "./PlansTakeoff";
@@ -1097,7 +1099,9 @@ export default function App() {
                     )}
                     {tab === "Simple review" && (
                       <>
-                        {!locked && !!(current.documents?.length || current.analysisReports?.length || current.takeoff.length) && (
+                        {!locked && current.status === "Draft" && !current.job && <DrawingEstimate key={current.id}
+                          quote={current} catalogue={store.materialCatalogue ?? []} productivity={savedProductivity(store.quotes)} onChange={patch} onError={setError} />}
+                        {!locked && !current.takeoff.some(item => item.origin === "ai" && current.documents.some(document => document.id === item.documentId)) && !!(current.documents?.length || current.analysisReports?.length || current.takeoff.length) && (
                           <section className="info" style={{ marginBottom: 20 }}>
                             <h3>Create your editable preliminary estimate</h3>
                             <p>
@@ -1413,7 +1417,7 @@ export default function App() {
                                 return false;
                               }
                               const next = recoverDrawingEvidence(current, source);
-                              const added = next.takeoff.slice(current.takeoff.length);
+                              const added = next.takeoff.filter(item => !current.takeoff.includes(item));
                               if (!added.length) {
                                 setNotice("No new matching drawing observations found.");
                                 return false;
@@ -1425,9 +1429,13 @@ export default function App() {
                                 if (previous.status !== "Draft" || previous.job) return previous;
                                 const available = matchingDrawingObservations(previous, source);
                                 const applicable = added.filter(item => available.some(match =>
-                                  match.key === item.analysisSourceKey && match.document.id === item.documentId,
+                                  match.key === item.analysisSourceKey && match.document.id === item.documentId &&
+                                  match.existing === current.takeoff.find(old => old.id === item.id),
                                 ));
-                                return applicable.length ? {...previous, takeoff: [...previous.takeoff, ...applicable]} : previous;
+                                return applicable.length ? {...previous, takeoff: [
+                                  ...previous.takeoff.map(old => applicable.find(item => item.id === old.id) ?? old),
+                                  ...applicable.filter(item => !previous.takeoff.some(old => old.id === item.id)),
+                                ]} : previous;
                               });
                               const count = added.length;
                               setNotice("Recovered " + count + (count === 1 ? " drawing observation." : " drawing observations.") + " Review quantities before pricing.");
@@ -1439,6 +1447,8 @@ export default function App() {
                           }}
                         />
                       )}
+                      {!locked && current.status === "Draft" && !current.job && <DrawingEstimate key={current.id}
+                          quote={current} catalogue={store.materialCatalogue ?? []} productivity={savedProductivity(store.quotes)} onChange={patch} onError={setError} />}
                       <PlansTakeoff
                         orientations={pdfOrientations}
                         setOrientations={setPdfOrientations}

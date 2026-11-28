@@ -95,9 +95,17 @@ export default function DrawingRecovery({
                   </h3>
                   <ul aria-label="Available observations">
                     {selected.observations.map(
-                      ({ item, document, key, analysisDate }) => (
+                      ({ item, document, key, analysisDate, existing }) => (
                         <li key={key}>
                           <strong>{item.description}</strong>
+                          {existing && (
+                            <div>
+                              Updates the previously recovered observation.
+                            </div>
+                          )}
+                          {item.specification && (
+                            <div>{item.specification}</div>
+                          )}
                           <div>
                             {document.name}
                             {item.page === null ? "" : " · Page " + item.page}

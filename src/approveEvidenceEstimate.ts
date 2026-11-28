@@ -1,4 +1,5 @@
 import { newLine, type Quote } from "./model";
+import { beamStockGroups } from "../shared/beamLumber";
 import { readyForEstimate } from "./takeoffReview";
 import { calculateEvidenceEstimate, type EstimateInput } from "./evidenceEstimate";
 
@@ -18,6 +19,18 @@ export function approveEvidenceEstimate(quote: Quote, input: EstimateInput): Quo
     throw new Error("Resolve the drawing takeoff, scope and conflicts before approving.");
   if (input.source !== "drawing" || input.quantity !== item.quantity)
     throw new Error("Drawing quantity differs from approved takeoff. Review the takeoff first.");
+  if (input.stockPurchases) {
+    const groups = item.calculation?.kind === "beam-runs"
+      ? beamStockGroups(item.calculation, item.specification)
+      : [];
+    if (groups.length < 2 || groups.length !== input.stockPurchases.length ||
+      groups.some((group, index) => {
+        const purchase = input.stockPurchases![index];
+        return purchase.description !== `${group.specification} · ${group.stock} ft` ||
+          purchase.quantity !== group.quantity;
+      }))
+      throw new Error("Stock quantities or specifications differ from the reviewed beam purchase groups.");
+  }
   const result = calculateEvidenceEstimate(input);
   if (!result.readyForQuote || result.labourHours === null ||
       result.materialCost === null || result.customerSubtotal === null)
@@ -43,6 +56,15 @@ export function approveEvidenceEstimate(quote: Quote, input: EstimateInput): Quo
     pricingRequired: false,
     materialNotes: `Reviewed drawing takeoff: ${input.evidence || "reference missing"}`,
   };
+  const materials = input.stockPurchases && hasMaterial
+    ? input.stockPurchases.map((group, index) => ({
+        ...material,
+        ...(index > 0 ? { id: newLine("Materials", quote.pricing).id, takeoffId: undefined } : {}),
+        description: `${item.description} · ${group.description}`,
+        quantity: group.quantity,
+        cost: group.unitCost!,
+      }))
+    : [material];
   const labour = {
     ...newLine("Labour", quote.pricing),
     description: type === "labour-only" ? item.description : `Install: ${item.description}`,
@@ -55,11 +77,25 @@ export function approveEvidenceEstimate(quote: Quote, input: EstimateInput): Quo
     category: "Miscellaneous",
     scopeGroup: item.scopeGroup || "",
     // Do not assign takeoffId to labour: the material line owns conversion identity.
-    materialNotes: `Labour estimate: ${input.labourHoursPerUnit} hours per ${input.unit} × ${input.quantity} ${input.unit}. Crew: ${input.crewSize ?? 1} person(s), ${input.workHoursPerDay ?? 8} hours/day, ${input.crewEfficiencyPercent ?? 100}% efficiency. Review site conditions.`,
+    materialNotes: `Labour estimate: ${input.labourHoursPerUnit} hours per ${input.labourUnit ?? input.unit} × ${input.labourQuantity ?? input.quantity} ${input.labourUnit ?? input.unit}. Crew: ${input.crewSize ?? 1} person(s), ${input.workHoursPerDay ?? 8} hours/day, ${input.crewEfficiencyPercent ?? 100}% efficiency. Review site conditions.`,
   };
+  const equipment = result.equipmentHours && input.equipmentPerCrewHour
+    ? [{
+        ...newLine("Other Costs", quote.pricing),
+        description: `Equipment: ${item.description}`,
+        quantity: result.equipmentHours,
+        unit: "hours",
+        cost: input.equipmentPerCrewHour,
+        markup: input.equipmentMarkupPercent ?? 0,
+        inheritMarkup: false,
+        inheritCost: false,
+        equipmentForLabourId: labour.id,
+        scopeGroup: item.scopeGroup || "",
+      }]
+    : [];
   return {
     ...quote,
-    lines: [...quote.lines, ...(hasMaterial ? [material] : []), ...(hasLabour ? [{ ...labour, ...(!hasMaterial ? { takeoffId: item.id } : {}) }] : [])],
+    lines: [...quote.lines, ...(hasMaterial ? materials : []), ...(hasLabour ? [{ ...labour, ...(!hasMaterial ? { takeoffId: item.id } : {}) }] : []), ...equipment],
     estimateCrew: {
       size: input.crewSize ?? 1,
       hoursPerDay: input.workHoursPerDay ?? 8,

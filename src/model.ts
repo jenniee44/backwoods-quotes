@@ -163,6 +163,7 @@ export type Quote = {
   takeoff: TakeoffItem[];
   takeoffProjectScope?: "deck-replacement";
   takeoffPreferences?: { availableStock: number[]; waste: number | null };
+  estimateInputs?: Record<string, import("./drawingEstimate").DrawingEstimateSettings>;
   estimateCrew?: { size: number; hoursPerDay: number; efficiencyPercent: number };
   analysisReports?: {
     dimensionDecisions?: import("../shared/drawingDimensions").DimensionDecision[];
@@ -1269,6 +1270,15 @@ function validExtensions(v: unknown) {
     v.takeoffProjectScope !== "deck-replacement"
   )
     return false;
+  if (v.estimateInputs !== undefined && (!record(v.estimateInputs) ||
+    !Object.values(v.estimateInputs).every(entry => record(entry) &&
+      (entry.workType === undefined || ["supply-install", "material-only", "labour-only", "subcontract"].includes(String(entry.workType))) &&
+      (entry.stockPrices === undefined || (record(entry.stockPrices) && Object.values(entry.stockPrices).every(value => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0)))) &&
+      ["priceUnit", "priceSpecification", "labourUnit"].every(key =>
+        entry[key] === undefined || typeof entry[key] === "string") &&
+      ["materialUnitCost", "labourHoursPerUnit", "labourQuantity", "labourCostPerHour",
+        "labourSellRatePerHour", "priceStockLength", "equipmentPerCrewHour"].every(key =>
+        entry[key] === undefined || entry[key] === null || Number.isFinite(entry[key]))))) return false;
   if (v.snapshot !== undefined && !estimate(v.snapshot)) return false;
   if (v.takeoffPreferences !== undefined) {
     const p = v.takeoffPreferences;

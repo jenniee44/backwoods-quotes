@@ -19,6 +19,21 @@ describe("evidence-based estimate", () => {
     expect(pair.labourHours).toBe(solo.labourHours);
     expect(pair.labourCost).toBe(solo.labourCost);
   });
+  it("prices equipment using unrounded elapsed crew hours", () => {
+    expect(calculateEvidenceEstimate({ ...input, crewSize: 2, crewEfficiencyPercent: 80,
+      equipmentPerCrewHour: 32, equipmentMarkupPercent: 25 })).toMatchObject({
+      labourHours: 10, equipmentHours: 6.25, equipmentCost: 200, customerSubtotal: 1632.5,
+    });
+  });
+  it("requires every distinct stock group price and preserves their quantities", () => {
+    const stockPurchases = [{ description: "10 ft", quantity: 8, unitCost: 10 },
+      { description: "12 ft", quantity: 12, unitCost: 25 }];
+    expect(calculateEvidenceEstimate({ ...input, stockPurchases, wastePercent: 0 }))
+      .toMatchObject({ materialCost: 380, purchaseQuantity: 20, readyForQuote: true });
+    expect(calculateEvidenceEstimate({ ...input, stockPurchases, wastePercent: 10 }).readyForQuote).toBe(false);
+    expect(calculateEvidenceEstimate({ ...input, wastePercent: 0,
+      stockPurchases: [stockPurchases[0], { ...stockPurchases[1], unitCost: null }] }).readyForQuote).toBe(false);
+  });
   it("does not manufacture missing quantities", () => {
     const result = calculateEvidenceEstimate({ ...input, quantity: null });
     expect(result.purchaseQuantity).toBeNull();
