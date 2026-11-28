@@ -1,3 +1,4 @@
+import DrawingAnalysis from "./DrawingAnalysis";
 import { removeQuoteImages } from "./analysisImageArchive";
 import { hydrateDurableStore, writeDurableStore } from "./durableStore";
 import { useState, useEffect, useRef } from "react";
@@ -1405,6 +1406,8 @@ export default function App() {
                     )}
                     {tab === "Plans & Takeoff" && (
                       <>
+                      <DrawingAnalysis quote={current} quotes={store.quotes} catalogue={store.materialCatalogue ?? []}
+                        productivity={savedProductivity(store.quotes)} />
                       {!locked && current.status === "Draft" && !current.job && (
                         <DrawingRecovery
                           key={current.id}

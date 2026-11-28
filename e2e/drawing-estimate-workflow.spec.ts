@@ -3,7 +3,6 @@ import { newLine, seed, storageKey } from "../src/model";
 import { structuredTakeoffFixture } from "../src/structuredTakeoff.fixture";
 import { constructionPdf } from "./fixtures/constructionPdf";
 import { readWorkspace } from "./fixtures/readWorkspace";
-import { selectEditorTab } from "./fixtures/selectEditorTab";
 
 test("fresh and recovered evidence share estimating review, conversion and persistence", async ({
   page,
@@ -62,6 +61,25 @@ test("fresh and recovered evidence share estimating review, conversion and persi
       description: "Conflicting ledger material",
       warnings: ["Conflicting ledger specifications"],
       quantity: null,
+    },
+  ];
+  donor.analysisReports = [
+    {
+      id: "synthetic-saved-report",
+      fingerprint: "fixture",
+      createdAt: "2026-01-02",
+      sourceDocuments: [{ id: "source-pdf", name: pdf.name }],
+      assumptions: [],
+      warnings: [],
+      dimensions: [
+        {
+          ...base,
+          description: "Saved rim member length",
+          quantity: 4,
+          unit: "ft",
+          notes: "Synthetic written member dimension",
+        },
+      ],
     },
   ];
   // Exercise upgrading a previously recovered blank observation in place.
@@ -132,7 +150,9 @@ test("fresh and recovered evidence share estimating review, conversion and persi
     await page
       .getByRole("button", { name: /Synthetic consolidated estimate/ })
       .click();
-    await selectEditorTab(page, "Plans & Takeoff");
+    await page
+      .getByRole("button", { name: "2. Plans & AI", exact: true })
+      .click();
   };
   await page.goto("/");
   await openDraft();
@@ -140,6 +160,28 @@ test("fresh and recovered evidence share estimating review, conversion and persi
   const recover = page.getByRole("button", {
     name: "Recover matching drawing observations",
   });
+  const evidence = page.getByRole("region", {
+    name: "Drawing Analysis",
+    exact: true,
+  });
+  await evidence
+    .locator("summary")
+    .filter({ hasText: "Matching saved drawing evidence" })
+    .click();
+  await evidence
+    .locator("summary")
+    .filter({ hasText: "Saved rim member length" })
+    .click();
+  await expect(
+    evidence
+      .getByRole("region", { name: "Measurements and dimensions" })
+      .getByText("Synthetic estimate drawing.pdf · Page 1", {
+        exact: true,
+      }),
+  ).toBeVisible();
+  await expect(
+    evidence.getByText("Recorded quantity: 4 ft", { exact: true }),
+  ).toBeVisible();
   await recover.click();
   const sourceSelect = page.getByRole("combobox", {
     name: "Source quote",
@@ -155,14 +197,22 @@ test("fresh and recovered evidence share estimating review, conversion and persi
   await expect(
     page.getByText(/Recovered 2 drawing observations/),
   ).toBeVisible();
-  const recovered = region
-    .locator("details")
-    .filter({
-      has: page.locator("summary").filter({ hasText: "Rim joist stock" }),
-    });
+  const recovered = region.locator("details").filter({
+    has: page.locator("summary").filter({ hasText: "Rim joist stock" }),
+  });
   await recovered.locator("summary").first().click();
   await expect(recovered).toContainText("Purchase: 5 boards");
   await expect(recovered).toContainText("Material cost: $100");
+  await evidence
+    .locator("summary")
+    .filter({ hasText: "Rim joist stock" })
+    .click();
+  await expect(
+    evidence.getByText("Purchasing requirement: 5 boards", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    evidence.getByText(/Proposed material cost:.*100/),
+  ).toBeVisible();
   await expect(
     recovered.getByLabel("Installed quantity for labour"),
   ).toHaveValue("8");
@@ -175,7 +225,9 @@ test("fresh and recovered evidence share estimating review, conversion and persi
   await region.getByLabel("Crew size").fill("2");
   await expect(recovered).toContainText("Labour: 16 hours · 1 crew days");
   await recovered.getByLabel("Equipment cost per crew-hour ($)").fill("30");
-  await expect(recovered).toContainText("Equipment: 8 crew hours · Internal cost: $240");
+  await expect(recovered).toContainText(
+    "Equipment: 8 crew hours · Internal cost: $240",
+  );
   await expect(recovered).toContainText("$1,560");
   const approve = recovered.getByRole("button", {
     name: "Approve and add estimate lines",
@@ -193,7 +245,9 @@ test("fresh and recovered evidence share estimating review, conversion and persi
   await openDraft();
   await recovered.locator("summary").first().click();
   await expect(recovered).toContainText("Labour: 16 hours · 1 crew days");
-  await expect(recovered.getByLabel("Equipment cost per crew-hour ($)")).toHaveValue("30");
+  await expect(
+    recovered.getByLabel("Equipment cost per crew-hour ($)"),
+  ).toHaveValue("30");
   await recovered
     .getByRole("checkbox", { name: /I reviewed this drawing evidence/ })
     .check();
@@ -214,13 +268,11 @@ test("fresh and recovered evidence share estimating review, conversion and persi
   await expect(
     page.getByText("No new matching drawing observations found."),
   ).toBeVisible();
-  const conflict = region
-    .locator("details")
-    .filter({
-      has: page
-        .locator("summary")
-        .filter({ hasText: "Conflicting ledger material" }),
-    });
+  const conflict = region.locator("details").filter({
+    has: page
+      .locator("summary")
+      .filter({ hasText: "Conflicting ledger material" }),
+  });
   await conflict.locator("summary").first().click();
   await expect(conflict.getByLabel("Items to resolve")).toContainText(
     /conflicting/i,
@@ -230,7 +282,7 @@ test("fresh and recovered evidence share estimating review, conversion and persi
   ).toBeDisabled();
 
   await page
-    .getByRole("button", { name: "Analyze Plans", exact: true })
+    .getByRole("button", { name: "Analyze plans with AI", exact: true })
     .click();
   await expect(
     region
@@ -238,13 +290,11 @@ test("fresh and recovered evidence share estimating review, conversion and persi
       .filter({ hasText: "Simpson LUS26 joist hangers" }),
   ).toBeVisible({ timeout: 45000 });
   expect(mockCalls).toBe(1);
-  const fresh = region
-    .locator("details")
-    .filter({
-      has: page
-        .locator("summary")
-        .filter({ hasText: "Simpson LUS26 joist hangers" }),
-    });
+  const fresh = region.locator("details").filter({
+    has: page
+      .locator("summary")
+      .filter({ hasText: "Simpson LUS26 joist hangers" }),
+  });
   await fresh.locator("summary").first().click();
   await expect(fresh).toContainText("Purchase: 13 each");
   await expect(fresh).toContainText("Material cost: $52");
@@ -276,8 +326,10 @@ test("fresh and recovered evidence share estimating review, conversion and persi
     initial.quotes.find((q) => q.id === donor.id),
   );
   const target = saved.quotes.find((q) => q.id === draft.id)!;
-  expect(target.lines.find(line => line.kind === "Other Costs")?.equipmentForLabourId)
-    .toBe(target.lines.find(line => line.kind === "Labour")?.id);
+  expect(
+    target.lines.find((line) => line.kind === "Other Costs")
+      ?.equipmentForLabourId,
+  ).toBe(target.lines.find((line) => line.kind === "Labour")?.id);
   expect(target.pricing).toEqual(
     initial.quotes.find((q) => q.id === draft.id)?.pricing,
   );

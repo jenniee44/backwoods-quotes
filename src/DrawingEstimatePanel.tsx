@@ -1,15 +1,14 @@
 import { useMemo, useState } from "react";
 import { calculateMaterial } from "../shared/materialCalculators";
-import { applyTakeoffPreferences, proposedMaterialRecipe } from "./deckTakeoff";
 import {
   convertDrawingEstimate,
   drawingEstimate,
+  estimateTakeoffItems,
   type DrawingEstimateSettings,
   type SavedProductivity,
 } from "./drawingEstimate";
 import type { EstimateInput } from "./evidenceEstimate";
 import type { MaterialCatalogueEntry } from "./estimatingRates";
-import { initializeBeamCalculator } from "./initializeBeamCalculator";
 import type { Quote, TakeoffItem } from "./model";
 import { applyQuickMaterialChanges } from "./quickMaterialEdit";
 import {
@@ -68,18 +67,7 @@ export default function DrawingEstimate({
   onChange: (patch: Partial<Quote>) => void;
   onError: (message: string) => void;
 }) {
-  const prepared = useMemo(
-    () =>
-      quote.takeoffPreferences
-        ? applyTakeoffPreferences(
-            quote,
-            quote.takeoffPreferences.availableStock,
-            quote.takeoffPreferences.waste,
-          )
-        : quote,
-    [quote],
-  );
-  const rows = quote.takeoff.filter(
+  const rows = useMemo(() => estimateTakeoffItems(quote), [quote]).filter(
     (item) =>
       item.origin === "ai" &&
       quote.documents.some((document) => document.id === item.documentId),
@@ -145,26 +133,12 @@ export default function DrawingEstimate({
           }
         />
       </div>
-      {rows.map((original) => {
-        const proposed = prepared.takeoff.find((row) => row.id === original.id);
-        const source = {
-          ...original,
-          calculation:
-            proposed?.calculation ?? proposedMaterialRecipe(original),
-        };
-        const recipe = initializeBeamCalculator(source);
-        // Preserve the original observation and quantity. Calculator output is a separate proposal.
-        const item =
-          recipe && recipe !== original.calculation
-            ? { ...original, calculation: recipe }
-            : original;
-        return (
-          <EstimateRow
-            key={item.id}
-            {...{ quote, item, catalogue, productivity, onChange, onError }}
-          />
-        );
-      })}
+      {rows.map((item) => (
+        <EstimateRow
+          key={item.id}
+          {...{ quote, item, catalogue, productivity, onChange, onError }}
+        />
+      ))}
     </section>
   );
 }
@@ -414,19 +388,41 @@ function EstimateRow({
               {groups.map((group) => (
                 <li key={group.key}>
                   {group.quantity} boards · {group.description}
-                  <NumberField label={`Cost per board ($) · ${group.description}`} value={group.unitCost}
-                    onChange={unitCost => save({ stockPrices: { ...settings.stockPrices, [group.key]: unitCost } })} />
+                  <NumberField
+                    label={`Cost per board ($) · ${group.description}`}
+                    value={group.unitCost}
+                    onChange={(unitCost) =>
+                      save({
+                        stockPrices: {
+                          ...settings.stockPrices,
+                          [group.key]: unitCost,
+                        },
+                      })
+                    }
+                  />
                 </li>
               ))}
             </ul>
           )}
           {labour && (
-            <NumberField label="Equipment cost per crew-hour ($)" value={input.equipmentPerCrewHour}
-              onChange={equipmentPerCrewHour => save({ equipmentPerCrewHour: equipmentPerCrewHour ?? undefined })} />
+            <NumberField
+              label="Equipment cost per crew-hour ($)"
+              value={input.equipmentPerCrewHour}
+              onChange={(equipmentPerCrewHour) =>
+                save({
+                  equipmentPerCrewHour: equipmentPerCrewHour ?? undefined,
+                })
+              }
+            />
           )}
-          {labour && input.equipmentPerCrewHour != null && input.equipmentPerCrewHour > 0 && (
-            <p>Equipment: {format(result.equipmentHours)} crew hours · Internal cost: ${format(result.equipmentCost)}</p>
-          )}
+          {labour &&
+            input.equipmentPerCrewHour != null &&
+            input.equipmentPerCrewHour > 0 && (
+              <p>
+                Equipment: {format(result.equipmentHours)} crew hours · Internal
+                cost: ${format(result.equipmentCost)}
+              </p>
+            )}
           {labour && (
             <p>
               Labour: {format(result.labourHours)} hours ·{" "}

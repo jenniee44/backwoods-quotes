@@ -2,7 +2,12 @@ import { calculateMaterial } from "../shared/materialCalculators";
 import { beamStockGroups } from "../shared/beamLumber";
 import { purchaseQuantityProblem } from "../shared/componentIdentity";
 import { approveEvidenceEstimate } from "./approveEvidenceEstimate";
-import { materialTakeoffProposal } from "./deckTakeoff";
+import { initializeBeamCalculator } from "./initializeBeamCalculator";
+import {
+  applyTakeoffPreferences,
+  proposedMaterialRecipe,
+  materialTakeoffProposal,
+} from "./deckTakeoff";
 import {
   calculateEvidenceEstimate,
   type EstimateInput,
@@ -72,6 +77,29 @@ export function savedProductivity(quotes: Quote[]): SavedProductivity[] {
 const normalized = (text: string) =>
   text.trim().replace(/\s+/g, " ").toLowerCase();
 
+export function estimateTakeoffItems(quote: Quote) {
+  if (quote.status !== "Draft" || quote.job) return quote.takeoff;
+  const prepared = quote.takeoffPreferences
+    ? applyTakeoffPreferences(
+        quote,
+        quote.takeoffPreferences.availableStock,
+        quote.takeoffPreferences.waste,
+      )
+    : quote;
+  const byId = new Map(prepared.takeoff.map((item) => [item.id, item]));
+  return quote.takeoff.map((original) => {
+    const source = {
+      ...original,
+      calculation:
+        byId.get(original.id)?.calculation ?? proposedMaterialRecipe(original),
+    };
+    const recipe = initializeBeamCalculator(source);
+    return recipe && recipe !== original.calculation
+      ? { ...original, calculation: recipe }
+      : original;
+  });
+}
+
 export function drawingEstimate(
   quote: Quote,
   item: TakeoffItem,
@@ -122,15 +150,28 @@ export function drawingEstimate(
     recipe?.kind === "beam-runs" && purchase?.quantity != null
       ? beamStockGroups(recipe, item.specification)
       : [];
-  const groupPrices = groups.map(group => {
+  const groupPrices = groups.map((group) => {
     const key = JSON.stringify([group.specification, group.stock]);
-    const matches = catalogue.filter(entry => normalized(entry.unit) === normalized(purchase?.unit || "") &&
-      entry.stockLengthFt === group.stock && normalized(entry.name) === normalized(group.specification));
-    const unitCost = settings.stockPrices?.[key] !== undefined ? settings.stockPrices[key]
-      : matches.length === 1 ? matches[0].unitCost : null;
-    return { ...group, key, description: `${group.specification} · ${group.stock} ft`, unitCost };
+    const matches = catalogue.filter(
+      (entry) =>
+        normalized(entry.unit) === normalized(purchase?.unit || "") &&
+        entry.stockLengthFt === group.stock &&
+        normalized(entry.name) === normalized(group.specification),
+    );
+    const unitCost =
+      settings.stockPrices?.[key] !== undefined
+        ? settings.stockPrices[key]
+        : matches.length === 1
+          ? matches[0].unitCost
+          : null;
+    return {
+      ...group,
+      key,
+      description: `${group.specification} · ${group.stock} ft`,
+      unitCost,
+    };
   });
-  const stockLength = 
+  const stockLength =
     groups.length === 1 ? groups[0].stock : materialStockLength(item);
   const specification =
     groups.length === 1 ? groups[0].specification : (item.specification ?? "");
@@ -179,10 +220,17 @@ export function drawingEstimate(
     labourQuantity,
     labourUnit,
     materialUnitCost: price,
-    stockPurchases: groups.length > 1 && (workType === "supply-install" || workType === "material-only") ? groupPrices : undefined,
+    stockPurchases:
+      groups.length > 1 &&
+      (workType === "supply-install" || workType === "material-only")
+        ? groupPrices
+        : undefined,
     equipmentPerCrewHour: settings.equipmentPerCrewHour,
     equipmentMarkupPercent: quote.pricing.otherMarkup ?? 0,
-    materialMarkupPercent: workType === "subcontract" ? quote.pricing.otherMarkup ?? 0 : quote.pricing.materialMarkup,
+    materialMarkupPercent:
+      workType === "subcontract"
+        ? (quote.pricing.otherMarkup ?? 0)
+        : quote.pricing.materialMarkup,
     labourHoursPerUnit:
       settings.labourHoursPerUnit === undefined
         ? savedRate
